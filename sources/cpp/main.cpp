@@ -11,31 +11,7 @@
 #include <vector>
 #include <opencv2/opencv.hpp>
 
-#include "YoloClasses.h"
-
-
-void drawDetection(cv::Mat& img, const std::vector<Detection>&detections) {
-
-    cv::Mat overlay = img.clone();
-
-    for (const auto& detection : detections) {
-        const auto& [name,color] = yolo::classes[detection.classId];
-
-        if (!detection.mask.empty()) {
-            overlay.setTo(color, detection.mask);
-        }
-    }
-
-    cv::addWeighted(overlay,0.5,img,0.5,0,img);
-    for ( auto& detection : detections) {
-        const auto& [name,color] = yolo::classes[detection.classId];
-        cv::rectangle(img, detection.box, color,2);
-        cv::putText(img,name, cv::Point(detection.box.x, std::max(20,detection.box.y - 5)),cv::FONT_HERSHEY_SIMPLEX, 0.7, color, 2);
-
-    }
-
-
-}
+#include "DrawDetection.h"
 
 int main(int argc, char** argv) {
     if (argc < 3) {
