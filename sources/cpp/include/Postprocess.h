@@ -14,8 +14,11 @@ struct Detection {
     cv::Rect box;
     float score;
     int classId;
+
+    int index = -1;
+    cv::Mat mask;
 };
 
-std::vector<Detection> postprocess(const std::vector<float> &ouput, const LetterBox & info);
+std::vector<Detection> postprocess(const std::vector<float> &ouput, const std::vector<float> &proto, const LetterBox & info);
 
 #endif //TENSORRT_INFERENCE_POSTPROCESS_H

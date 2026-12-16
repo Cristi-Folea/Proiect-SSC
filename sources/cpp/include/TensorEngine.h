@@ -21,6 +21,7 @@ public:
 
     void *getInputBuffer() const {return inputBuffer;}
     void *getOutputBuffer() const {return outputBuffer;}
+    void *getOutputProtoBuffer() const {return outputProtoBuffer;}
     cudaStream_t getStream() const {return stream;}
 
     /**
@@ -29,7 +30,7 @@ public:
      * @param output
      * @return
      */
-    bool inference(const std::vector<float> & input, std::vector<float> &output);
+    bool inference(const std::vector<float> & input, std::vector<float> &output, std::vector<float> &proto);
     bool inferenceDevice();
 
 private:
@@ -50,12 +51,15 @@ private:
     cudaStream_t stream = nullptr;
     void* inputBuffer = nullptr;
     void* outputBuffer = nullptr;
+    void* outputProtoBuffer = nullptr;
 
     std::string inputName;
     std::string outputName;
+    std::string outputProtoName;
 
     size_t inputSize  = 0;   // numar de elemente float
     size_t outputSize = 0;
+    size_t outputProtoSize = 0;
 
 };
 

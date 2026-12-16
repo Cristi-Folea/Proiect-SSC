@@ -26,7 +26,8 @@ enum STRUCTURA_OUTPUT {
     CY,
     W,
     H,
-    PROBS
+    PROBS,
+    MASK_COEFS = 84
 };
 
 float IoU(Detection a, Detection b) {
@@ -37,8 +38,52 @@ float IoU(Detection a, Detection b) {
     return unionArea > 0.0f ? intersection.area() / unionArea : 0.0f;
 }
 
+void generateMasks(const std::vector<float> &output, const std::vector<float> &proto, std::vector<Detection>& detections, const LetterBox& info) {
+    constexpr int numCells = 8400;
+    constexpr int numCoefs = 32;
+    constexpr int maskW = 160;
+    constexpr int maskH = 160;
 
-std::vector<Detection> postprocess(const std::vector<float> &output, const LetterBox &info) {
+    if (detections.empty()) {
+        return;
+    }
+
+    int numDetections = detections.size();
+
+    cv::Mat coeffs(numDetections, numCoefs, CV_32F);
+
+    for (int i = 0 ; i <numDetections; i++) {
+        for (int j = 0 ; j < numCoefs; j++) {
+            coeffs.at<float>(i,j) = output[(MASK_COEFS + j) * numCells + detections[i].index];
+        }
+    }
+
+    cv::Mat protos(numCoefs, maskH * maskW, CV_32F, (float*)proto.data());
+    cv::Mat masks = coeffs * protos;
+
+    for (int i = 0 ; i < numDetections; i++) {
+        cv::Mat mask = masks.row(i).reshape(1,maskH);// (160x160)
+
+        // padding
+        cv::resize(mask,mask, cv::Size(640,640), 0,0, cv::INTER_LINEAR);
+        cv::Rect roi(info.padX, info.padY, info.newW, info.newH);
+        mask = mask(roi);
+
+        cv::resize(mask,mask,cv::Size(info.originW, info.originH),0,0, cv::INTER_LINEAR);
+
+        cv::Mat binaryMask = mask > 0;
+        cv::Rect& box = detections[i].box;
+
+        detections[i].mask = cv::Mat::zeros(info.originH, info.originW, CV_8U);
+
+        if (!box.empty()) {
+            binaryMask(box).copyTo(detections[i].mask(box));
+        }
+    }
+
+}
+
+std::vector<Detection> postprocess(const std::vector<float> &output,const std::vector<float> &proto, const LetterBox &info) {
 
     const int numClasses = 80;
     const int numCells = 8400;
@@ -81,7 +126,11 @@ std::vector<Detection> postprocess(const std::vector<float> &output, const Lette
             x2 = std::min(info.originW, x2);
             y2 = std::min(info.originH, y2);
 
-            Detection detection = {cv::Rect(cv::Point(x1, y1), cv::Point(x2,y2)), maxScore, maxC};
+            if (x2 <= x1 || y2 <= y1) {
+                continue;
+            }
+
+            Detection detection = {cv::Rect(cv::Point(x1, y1), cv::Point(x2,y2)), maxScore, maxC, cell};
             detectionsPerClass[maxC].push_back(detection);
         }
 
@@ -110,19 +159,6 @@ std::vector<Detection> postprocess(const std::vector<float> &output, const Lette
         }
     }
 
+    generateMasks(output, proto, rez, info);
     return rez;
 }
-
-
-/*
-
-    Ceata, obiecte transparente, coliziune intre obiecte -> la cerinta
-    de 3p.
-
-    3 astfel de efecte e nevoie pentru 3p. sau obiecte care sa mearga pe traiectorii
-    curbe Bezier.
-
-    P(t, P0, P1) = (1-t)P0 + tP1
-    BP0P1P2 = B(P0P1(t)) *(1-t) + B(P1P2(t))
-//*/
-

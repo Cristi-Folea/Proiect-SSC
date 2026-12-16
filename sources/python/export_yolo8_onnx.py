@@ -6,7 +6,7 @@ from pathlib import Path
 
 models_dir = Path(__file__).parent.parent / "models"
 
-model = YOLO("yolov8n.pt")
+model = YOLO("yolov8n-seg.pt")
 
 exported = Path(model.export(
     format = "onnx",
@@ -18,7 +18,7 @@ exported = Path(model.export(
     
 ))
 
-destination = models_dir / "yolov8n_fp32.onnx"
+destination = models_dir / "yolov8n-seg_fp32.onnx"
 exported.rename(destination)
 
 exported = Path(model.export(
@@ -31,7 +31,7 @@ exported = Path(model.export(
     quantize = 16,
     ))
 
-destination = models_dir / "yolov8n_fp16.onnx"
+destination = models_dir / "yolov8n-seg_fp16.onnx"
 exported.rename(destination)
 
 print("ONNX export completed")

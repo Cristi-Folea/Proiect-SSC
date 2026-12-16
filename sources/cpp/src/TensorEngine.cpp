@@ -47,9 +47,7 @@ TensorEngine::TensorEngine(const std::string &enginePath) {
     engineData = new char[fileSize];
 
     inputEngineFile.read(engineData, fileSize);
-
     runtime = nvinfer1::createInferRuntime(*logger);
-
     engine = runtime->deserializeCudaEngine(engineData, fileSize);
     delete[] engineData;
 
@@ -72,19 +70,24 @@ TensorEngine::TensorEngine(const std::string &enginePath) {
         }
 
         if (tensorMode == nvinfer1::TensorIOMode::kOUTPUT) {
-            outputName = tensorName;
-        }
 
+            nvinfer1::Dims dims = engine->getTensorShape(tensorName);
+            if (dims.nbDims == 3)
+                outputName = tensorName;
+            if (dims.nbDims == 4)
+                this->outputProtoName = tensorName;
+        }
         index++;
     }
 
-    if (inputName.empty() || outputName.empty()) {
+    if (inputName.empty() || outputName.empty() || outputProtoName.empty()) {
         std::cerr << "TensorEngine: Input or ouput tensor not found\n";
         return;
     }
 
     nvinfer1::Dims inputDims = engine->getTensorShape(inputName.c_str());
     nvinfer1::Dims outputDims = engine->getTensorShape(outputName.c_str());
+    nvinfer1::Dims protoDims = engine->getTensorShape(outputProtoName.c_str());
 
 
     // Numarul total de elemente
@@ -106,6 +109,15 @@ TensorEngine::TensorEngine(const std::string &enginePath) {
         outputSize *= outputDims.d[i];
     }
 
+    outputProtoSize = 1;
+    for (int i = 0; i < protoDims.nbDims; i++) {
+        if (protoDims.d[i] <= 0) {
+            std::cerr << "TensorEngine: dynamic output dimension \n";
+            return;
+        }
+        outputProtoSize *= protoDims.d[i];
+    }
+
     // stream CUDA
     cudaError_t error = cudaStreamCreate(&stream);
     if (error != cudaSuccess) {
@@ -113,29 +125,19 @@ TensorEngine::TensorEngine(const std::string &enginePath) {
         return;
     }
 
-    error = cudaMalloc(&inputBuffer, inputSize * sizeof(float));
-    if (error != cudaSuccess) {
-        std::cerr << "TensorEngine: Cannot allocate CUDA input buffer \n";
-        return;
-    }
-
-    error = cudaMalloc(&outputBuffer, outputSize * sizeof(float));
-    if (error != cudaSuccess) {
-        std::cerr << "TensorEngine: Cannot allocate CUDA output buffer \n";
-        return;
-    }
-
-    if (!context->setTensorAddress(inputName.c_str(), inputBuffer) ||
-    !context->setTensorAddress(outputName.c_str(), outputBuffer)) {
-        std::cerr << "TensorEngine: Cannot set tensor address \n";
-        return;
-    }
+    cudaMalloc(&inputBuffer, inputSize * sizeof(float));
+    cudaMalloc(&outputBuffer, outputSize * sizeof(float));
+    cudaMalloc(&outputProtoBuffer, outputProtoSize * sizeof(float));
+    context->setTensorAddress(inputName.c_str(), inputBuffer);
+    context->setTensorAddress(outputName.c_str(), outputBuffer);
+    context->setTensorAddress(outputProtoName.c_str(), outputProtoBuffer);
 
 
 
     std::cout << "TensorEngine: loaded " << enginePath
             << " | input= " << inputSize
-            << " | output= " << outputSize << "\n";
+            << " | output= " << outputSize << "\n"
+            << " | proto= " << outputProtoSize << "\n";
 }
 
 TensorEngine::~TensorEngine() {
@@ -150,6 +152,10 @@ TensorEngine::~TensorEngine() {
     if (outputBuffer) {
         cudaFree(outputBuffer);
         outputBuffer = nullptr;
+    }
+    if (outputProtoBuffer) {
+        cudaFree(outputProtoBuffer);
+        outputProtoBuffer = nullptr;
     }
 
     if (context) {
@@ -171,8 +177,8 @@ TensorEngine::~TensorEngine() {
     }
 }
 
-bool TensorEngine::inference(const std::vector<float> &input, std::vector<float> &output) {
-    if (!context || !engine || !inputBuffer || !outputBuffer || !stream) {
+bool TensorEngine::inference(const std::vector<float> &input, std::vector<float> &output, std::vector<float> &proto) {
+    if (!context || !engine || !inputBuffer || !outputBuffer || !outputProtoBuffer|| !stream) {
         std::cerr << "TensorEngine: engine not initialized \n";
         return false;
     }
@@ -185,8 +191,10 @@ bool TensorEngine::inference(const std::vector<float> &input, std::vector<float>
     cudaError_t error = cudaMemcpyAsync(inputBuffer, input.data(), inputSize * sizeof(float), cudaMemcpyHostToDevice, stream);
     context->enqueueV3(stream);
     output.resize(outputSize);
+    proto.resize(outputProtoSize);
 
     cudaMemcpyAsync(output.data(), outputBuffer, sizeof(float) * outputSize, cudaMemcpyDeviceToHost, stream);
+    cudaMemcpyAsync(proto.data(), outputProtoBuffer, sizeof(float) * outputProtoSize, cudaMemcpyDeviceToHost, stream);
     cudaStreamSynchronize(stream);
 
     return true;
